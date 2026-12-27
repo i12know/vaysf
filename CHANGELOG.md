@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Added `check-forms-api`, a read-only diagnostic for the Forms API ChMeetings
+  published in December 2026 (refs #351, #62, #74). It lists forms, can read one
+  form's fields and submissions, and can then compare counts with an Excel
+  export. It prints counts and field names, never answers, and downloads no
+  files. Refused or partial reads raise an error instead of returning an empty
+  list. The connector gains `get_forms()`, `get_form_fields()` and
+  `get_form_submissions()`. **Not yet run against the VAY SM tenant**, and no
+  existing workflow uses it.
+- Refreshed `chmeetings_openapi_v1.json` (110 → 155 paths, nothing removed) and
+  recorded ChMeetings support's answers to #403 in
+  `docs/CHMEETINGS_API_MIGRATION.md`.
 - Added warning-only duplicate tripwires (#312, Canonical Identity RFC §4.5;
   addresses the symptom in #40). `generate-scoresheets` (per team roster),
   `generate-badges` (approved athletes, per church) and `export-church-teams`

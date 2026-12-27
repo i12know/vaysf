@@ -974,7 +974,25 @@ def parse_args() -> argparse.Namespace:
         help="Output xlsx path (default: data/consent_404_investigation.xlsx)",
     )
 
-    return parser.parse_args()
+    # Forms API diagnostic (read-only)
+    forms_api_parser = subparsers.add_parser(
+        "check-forms-api",
+        help="Read-only check of the ChMeetings Forms API; prints counts, never answers",
+    )
+    forms_api_parser.add_argument(
+        "--form-id",
+        type=int,
+        help="Also read this form's fields and submissions (default: only list the forms)",
+    )
+    forms_api_parser.add_argument(
+        "--compare-file",
+        help="Then compare counts with this Excel export of the same form (needs --form-id)",
+    )
+
+    args = parser.parse_args()
+    if args.command == "check-forms-api" and args.compare_file and args.form_id is None:
+        parser.error("check-forms-api --compare-file needs --form-id")
+    return args
 
 
 def _resolve_build_schedule_input_path(
@@ -2711,6 +2729,13 @@ def main() -> None:
                 output_file=args.output,
             )
             success = summary["api_error"] == 0
+    elif args.command == "check-forms-api":
+        from forms_api_check import run_forms_api_check
+
+        with ChMeetingsConnector() as chm_conn:
+            success = run_forms_api_check(
+                chm_conn, form_id=args.form_id, compare_file=args.compare_file
+            )
     else:
         logger.error(f"Unknown command: {args.command}")
         success = False

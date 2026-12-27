@@ -21,6 +21,11 @@ class ChMeetingsReadError(ChMeetingsAPIError):
     pass
 
 
+class ChMeetingsPermissionError(ChMeetingsReadError):
+    """Raised when ChMeetings refuses a read (HTTP 401 or 403)."""
+    pass
+
+
 # Fields returned by GET /api/v1/people/{id} that must NOT be sent in
 # PUT /api/v1/people/{id}.  Sending them causes HTTP 400 or 500 errors:
 #   - full_name      : computed by the server from first + last name
@@ -767,6 +772,156 @@ class ChMeetingsConnector:
         except requests.RequestException as e:
             logger.error(f"Failed to update person {person_id} [{method}]: {str(e)}")
             return False
+
+    # ------------------------------------------------------------------ #
+    # Forms (read-only)                                                    #
+    # ------------------------------------------------------------------ #
+    #
+    # Published in the December 2026 spec under the `forms:read` scope; not yet
+    # verified against the VAY SM tenant. Unlike the older read methods, these
+    # never return an empty result for a failed or partial read: they raise.
+    # Error messages never quote a response body, because a submission holds
+    # personal details of participants, including minors.
+
+    def _forms_get(self, url_suffix: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """GET a Forms endpoint and return its checked response envelope.
+
+        Raises:
+            ChMeetingsPermissionError: on HTTP 401 or 403.
+            ChMeetingsReadError: on any other failure or malformed response.
+        """
+        if not self.use_api:
+            raise ChMeetingsReadError("ChMeetings API usage is disabled")
+        try:
+            response = self._api_request("GET", url_suffix, params=params)
+        except requests.RequestException as e:
+            # Covers network errors and a 429 that outlasted every retry.
+            raise ChMeetingsReadError(
+                f"GET {url_suffix} did not complete ({type(e).__name__})"
+            ) from None
+
+        status = response.status_code
+        if status == 401:
+            raise ChMeetingsPermissionError(
+                f"GET {url_suffix} returned 401: the API key is missing, unknown, "
+                "revoked or expired"
+            )
+        if status == 403:
+            if "forms:read" in (response.text or ""):
+                reason = "the API key lacks the forms:read scope"
+            else:
+                reason = (
+                    "access refused. Check that Forms is on for the account, that the form "
+                    "does not have 'Disable Admin View of Submissions' on, and that the "
+                    "account and API key are active"
+                )
+            raise ChMeetingsPermissionError(f"GET {url_suffix} returned 403: {reason}")
+        if status == 404:
+            raise ChMeetingsReadError(
+                f"GET {url_suffix} returned 404: the form is not visible to this API key, "
+                "or this endpoint is not available"
+            )
+        if status != 200:
+            raise ChMeetingsReadError(f"GET {url_suffix} returned HTTP {status}")
+
+        try:
+            raw = response.json()
+        except ValueError:
+            raise ChMeetingsReadError(f"GET {url_suffix} did not return JSON") from None
+        if (
+            not isinstance(raw, dict)
+            or raw.get("data") is None
+            or raw.get("errors")
+            or raw.get("status_code", 200) != 200
+        ):
+            raise ChMeetingsReadError(f"GET {url_suffix} returned an unexpected response")
+        return raw
+
+    def _forms_get_all(self, url_suffix: str) -> List[Dict[str, Any]]:
+        """Read every page of a Forms list, or raise if the read is incomplete.
+
+        The lists are newest first, so a record added or removed during the
+        read shifts the later pages. A changed total or a repeated ID therefore
+        means records may have been missed.
+        """
+        records: Dict[str, Dict[str, Any]] = {}
+        expected: Optional[int] = None
+        page = 1
+        while expected is None or len(records) < expected:
+            if page > 1:
+                time.sleep(CHM_MIN_REQUEST_INTERVAL_SECONDS)
+            raw = self._forms_get(url_suffix, params={"page": page, "page_size": 100})
+            items = raw["data"]
+            try:
+                total = int((self._get_paging(raw) or {})["total_count"])
+            except (KeyError, TypeError, ValueError):
+                raise ChMeetingsReadError(
+                    f"GET {url_suffix} page {page} has no usable paging.total_count"
+                ) from None
+            if expected is None:
+                expected = total
+            elif total != expected:
+                raise ChMeetingsReadError(
+                    f"GET {url_suffix} changed during the read "
+                    f"(total {expected} became {total}); run it again"
+                )
+            if not isinstance(items, list) or any(
+                not isinstance(item, dict) or item.get("id") is None for item in items
+            ):
+                raise ChMeetingsReadError(f"GET {url_suffix} page {page} has malformed records")
+            before = len(records)
+            records.update({str(item["id"]): item for item in items})
+            if len(records) != before + len(items):
+                raise ChMeetingsReadError(
+                    f"GET {url_suffix} page {page} repeats a record; the list may have "
+                    "changed during the read. Run it again"
+                )
+            if len(records) > expected or (not items and len(records) < expected):
+                raise ChMeetingsReadError(
+                    f"GET {url_suffix} is incomplete: read {len(records)} of {expected} records"
+                )
+            page += 1
+        logger.info(
+            f"[VAY SM] GET {url_suffix}: read {len(records)} of {expected} record(s) "
+            f"in {page - 1} page(s)"
+        )
+        return list(records.values())
+
+    def get_forms(self) -> List[Dict[str, Any]]:
+        """Return every form visible to the API key (GET /api/v1/forms)."""
+        return self._forms_get_all("api/v1/forms")
+
+    def get_form_fields(self, form_id: Union[str, int]) -> List[Dict[str, Any]]:
+        """Return a form's current fields in display order.
+
+        Calls GET /api/v1/forms/{form_id}/fields. ChMeetings leaves Signature
+        fields out of this list.
+        """
+        url_suffix = f"api/v1/forms/{form_id}/fields"
+        data = self._forms_get(url_suffix)["data"]
+        sections = data.get("sections") if isinstance(data, dict) else None
+        fields: List[Dict[str, Any]] = []
+        for section in sections if isinstance(sections, list) else [None]:
+            section_fields = section.get("fields") if isinstance(section, dict) else None
+            if not isinstance(section_fields, list) or any(
+                not isinstance(field, dict) or field.get("field_id") is None
+                for field in section_fields
+            ):
+                raise ChMeetingsReadError(f"GET {url_suffix} returned malformed fields")
+            fields.extend(section_fields)
+        return fields
+
+    def get_form_submissions(self, form_id: Union[str, int]) -> List[Dict[str, Any]]:
+        """Return every listed submission of a form, newest first.
+
+        Calls GET /api/v1/forms/{form_id}/submissions. The records hold personal
+        details: do not log them.
+
+        A submission is not proof of a signature. ChMeetings does not return
+        Signature fields, so this must not be used on its own to treat a
+        consent form as signed. Submissions whose payment failed are not listed.
+        """
+        return self._forms_get_all(f"api/v1/forms/{form_id}/submissions")
 
     def close(self):
         """Close connections and clean up resources."""
