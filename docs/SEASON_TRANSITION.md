@@ -109,8 +109,9 @@ output into an issue or PR).
      `NOT CHECKED`. `NOT OBSERVED` on `nick_name` does **not** by itself mean
      the Nickname field is switched off: on 2026-11-13 the setting was on
      (Account Settings → Format Settings → Enable Nickname) and the API still
-     returned no `nick_name`. Check that setting in the tenant; see the
-     2026-11-13 note in
+     returned no `nick_name`. ChMeetings support called that a bug and said it
+     was fixed after 2026-11-24, so a later run should find `nick_name` when
+     the setting is on. Check that setting in the tenant; see the dated notes in
      [CHMEETINGS_API_MIGRATION.md](CHMEETINGS_API_MIGRATION.md#platform-review-notes-dated).
    - the field IDs and option IDs printed under `FIELD DEFINITIONS` match
      `SF_FIELD_IDS`, `SF_CHURCH_TEAM_OPTIONS`, `SF_PRIMARY_SPORT_OPTIONS`,
@@ -271,6 +272,7 @@ output into an issue or PR).
 | Date | Reviewed through | Spec snapshot | Live checklist | Result | Record |
 |---|---|---|---|---|---|
 | 2026-11-13 | ChMeetings 2026.22 (tenant showed v2026.22.7.3); release notes read from 2026.1 | Refreshed 2026-11-13: 64 → 110 paths, nothing removed | Step 6 passed in the tenant. Run 2026-11-13: step 2 passed (14 custom fields and all IDs match; `nick_name` not returned; approved group present; no `Team SBC` or `Team SGV`, expected because neither church fielded a team in 2026); blocks E and F passed; step 5 on a fictional profile, see [CHMEETINGS_API_MIGRATION.md](CHMEETINGS_API_MIGRATION.md#platform-review-notes-dated). Steps 1 and 3 not reported | No breaking change found in the published spec or release notes for the endpoints `vaysf` calls. Open items are listed in the record. | [PR #401](https://github.com/i12know/vaysf/pull/401) — first Phase 0 review: ranked risks, full API change list, inventory |
+| 2026-12-27 | Release notes 2026.23 to 2026.26; Developer API Guide (updated 2026-12-26); Configure Webhooks (updated 2026-11-12) | Refreshed 2026-12-27: 110 → 137 paths, 155 → 182 operations, nothing removed | **Not run** | Published sources only. No breaking change found for the endpoints `vaysf` calls. New read-only Forms API and #403 answers recorded; tenant behaviour unverified | [Dated note](CHMEETINGS_API_MIGRATION.md#platform-review-notes-dated) |
 
 ### Phase 1: Archive the Previous Season
 

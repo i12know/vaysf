@@ -235,6 +235,58 @@ Notes from the twice-yearly review in
 Newest first. Each note says where the fact comes from. "To verify live" means
 nobody has yet confirmed it against the VAY SM tenant with the API key.
 
+### 2026-12-27 — reviewed through ChMeetings 2026.26 (published sources only)
+
+**Nothing in this note was checked against the VAY SM tenant.** It records what
+ChMeetings has published and what its support team told us. No live call was
+made. The 2026-11-13 live results below are still the latest live evidence.
+
+**Published in the OpenAPI spec** (`/openapi/v1.json`, fetched 2026-12-27 and
+committed as `chmeetings_openapi_v1.json`):
+
+- 137 paths, up from 110, and 182 operations, up from 155. No path or operation
+  was removed.
+- **Read-only Forms API:** `GET /forms`, `/forms/{form_id}`,
+  `/forms/{form_id}/fields`, `/forms/{form_id}/submissions`,
+  `/forms/{form_id}/submissions/{submission_id}` and a file download. It needs
+  the `forms:read` scope. The Master key holds every scope; a scoped key must
+  have it added. The Developer API Guide (updated 2026-12-26) also describes
+  it. The release notes for 2026.23 to 2026.26 do not mention it.
+- Forms API limits:
+  - It cannot create forms or submissions, add people or update profiles.
+  - **Signature fields are not returned.** A submission on its own is not
+    evidence that a consent form was signed.
+  - It returns 403 for a form with "Disable Admin View of Submissions" on.
+  - `person` is null when no person is linked, the person was deleted or
+    archived, or the form is anonymous.
+  - Submissions whose payment failed are not listed, but `submissions_count`
+    on the form includes them.
+- New webhooks: `form_submission.created`, `.updated` and `.deleted`.
+- API keys can be limited to chosen modules, to one church or ministry, and to
+  an expiry date. Existing keys keep working.
+- Every successful response names the organization it acted on, in the
+  `ChMeetings-Organization-Id` header.
+- A 429 carries `Retry-After`. The connector still waits on its own schedule.
+
+**Answered by ChMeetings support** (ticket #26216, reply recorded on issue #403
+on 2026-11-24). "Fixed" means support said the fix was in the next release;
+we have not re-tested any of it.
+
+| Question | Support's answer | Spec on 2026-12-27 | What it means for `vaysf` |
+|---|---|---|---|
+| Q1. What does `PUT /people/{id}` clear when omitted? | `middle_name`, `email`, `mobile`, `birth_date` and every other enabled standard field are cleared. `native_name`, `nick_name` and `additional_fields` are kept | Agrees, and adds: `church`, `father_name` and the clergy fields are kept; omitting `do_not_email` or `do_not_text` sets it to `false`; omitting `address` clears the street details but keeps country, state and city | Keep sending the whole profile. `PERSON_PUT_WRITABLE_FIELDS` includes every field the spec names as cleared or reset, and all five `update_person()` callers pass the fetched profile |
+| Q2. Is `native_name` returned? | Yes, when Native Name is enabled (null when blank). Only the documentation was missing it | `native_name` is now in the response schemas | None; the code already reads the live response |
+| Q3. Why was `nick_name` missing? | A bug: API-key requests ignored the Enable Nickname setting, on reads and writes. Fixed: with the setting on it is always returned (null when blank); send `""` to clear it | Agrees | To verify live before badges rely on it (#227) |
+| Q4. What does a merged, deleted, archived, removed or converted person return? | The same 404 "Invalid Person Id" as an unknown ID. They cannot be told apart, and there is no merge webhook | Agrees for archived people | Keep treating 404 as "not found", never as "deleted" |
+| Q5. Which permission covers the Church Rep actions? | "Remove from church": Ministries → Remove people from ministry. "Convert to Contact": Contributions → Read together with Contacts → Add | Not covered | A role-settings decision before 2027 registration |
+
+**To verify live** (not yet authorized or run):
+
+- Whether the VAY SM key can use the Forms API at all, and whether the API form
+  IDs are the ones in the ChMeetings web addresses (301433 and 301494).
+  [`check-forms-api`](USAGE.md#checking-the-chmeetings-forms-api) answers both.
+- Whether `nick_name` is now returned, on the list and on the single person.
+
 ### 2026-11-13 — reviewed through ChMeetings 2026.22 (tenant v2026.22.7.3)
 
 No change in this review requires a middleware fix before the 2027 season. The
@@ -328,7 +380,9 @@ delete people):
   (Account Settings → Format Settings, checked in the tenant the same day).
 
 **Where the published spec and the live API disagree** (reported 2026-11-13;
-trust the live behaviour and re-test after each ChMeetings release):
+trust the live behaviour and re-test after each ChMeetings release). ChMeetings
+has since answered all three and changed its spec; see the 2026-12-27 note
+above. The table is kept as the record of what was observed:
 
 | Published spec says | Live VAY SM API did |
 |---|---|

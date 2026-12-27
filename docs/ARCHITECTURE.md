@@ -674,6 +674,8 @@ For detailed testing instructions see [USAGE.md](USAGE.md#running-tests).
 The ChMeetings API is documented at `https://api.chmeetings.com/scalar`. The published OpenAPI JSON (`/openapi/v1.json`) is **incomplete** — it covers only ~30 paths (groups, families, contributions, events). The Scalar UI exposes a fuller set of endpoints that should be used as the authoritative reference.
 
 > **Update 2026-11-13:** the paragraph above described April 2026. The published OpenAPI JSON now has 110 paths, including People, Notes, Groups and group memberships, and the Scalar page loads that same file as its only source. See the dated notes in [CHMEETINGS_API_MIGRATION.md](CHMEETINGS_API_MIGRATION.md#platform-review-notes-dated) and the review process in [SEASON_TRANSITION.md — Phase 0](SEASON_TRANSITION.md#phase-0-chmeetings-platform-review).
+>
+> **Update 2026-12-27:** 137 paths (182 operations). The spec now includes a read-only Forms API. Its availability in the VAY SM tenant is not yet verified, and no sync, validation or approval path uses it.
 
 ### Confirmed Available Endpoints (as of April 2026)
 
@@ -726,7 +728,7 @@ For season rollover and other operator-discovered runbook details, keep the step
 2. Selects new submitters and uses **Bulk Actions → Add People**
 3. If the person already exists in the Diocese (another church), the bulk action fails — admin must go to the Diocese root level and add them to VAY-SM manually
 
-**Planned automation:** `sync --type form-submitters` command using email-based detection (ChMeetings sends a notification email per submission to the admin inbox) combined with `add_person_to_group()` API calls. See Issue #62 for full design.
+**Planned automation:** `sync --type form-submitters` command using email-based detection (ChMeetings sends a notification email per submission to the admin inbox) combined with `add_person_to_group()` API calls. See Issue #62 for full design. That plan predates the read-only Forms API published in December 2026; review it once `check-forms-api` has shown whether the VAY SM key can read submissions. The API cannot add people, so promotion itself would still need another step.
 
 ### 2. Annual Season Reset of Custom Fields (Issue #63)
 

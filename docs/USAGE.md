@@ -14,6 +14,7 @@ This guide provides instructions for using the Sports Fest ChMeetings Integratio
   - [Exporting Church Team Reports](#exporting-church-team-reports)
   - [Exporting VAYSF Forms from ChMeetings](#exporting-vaysf-forms-from-chmeetings)
   - [Processing Consent Forms](#processing-consent-forms)
+  - [Checking the ChMeetings Forms API](#checking-the-chmeetings-forms-api)
   - [Investigating Consent 404s](#investigating-consent-404s)
   - [Season Reset (Year-End Archive and Field Clear)](#season-reset-year-end-archive-and-field-clear)
   - [Church Team Group Assignment](#church-team-group-assignment)
@@ -652,6 +653,46 @@ python main.py check-consent --file "data/consent_forms.xlsx" --church-code RPC
 The command writes an audit workbook (`data/consent_check_audit.xlsx`) on every run, including both matched and unmatched rows so you can investigate any gaps.
 
 > **Manual verification:** If a participant's consent form does not auto-link in ChMeetings (per ChMeetings ticket #11991 - linking only works when name and email match exactly), check the Forms section separately and connect the form manually before re-running `check-consent`.
+
+### Checking the ChMeetings Forms API
+
+`check-forms-api` is a read-only diagnostic for the Forms API that ChMeetings
+published in December 2026. It shows whether our API key can use it. Nothing in
+`daily-run.bat`, `check-consent` or `assign-groups` uses this API or this command.
+
+Run the steps in order. Each one makes live ChMeetings reads. `<ORG_ID>` is the
+ID of the VAY SM organization, the `id` that ChMeetings returns from
+`GET /api/v1/organizations`. Confirm it separately, and do not commit it.
+
+```bash
+# 1. Can the key list forms? Reads no submissions. Note the ID of the form.
+python main.py check-forms-api --org-id <ORG_ID>
+
+# 2. Can it read one form's fields and all its submissions?
+python main.py check-forms-api --org-id <ORG_ID> --form-id <FORM_ID>
+
+# 3. Optional: compare counts with a fresh Excel export of the same form
+python main.py check-forms-api --org-id <ORG_ID> --form-id <FORM_ID> --compare-file "data/consent_forms.xlsx"
+```
+
+- It prints form names, field names and counts. It does not print answers or
+  people's names, download submitted files, or write a report.
+- If ChMeetings answers for another organization, or does not say which one,
+  the command stops without using the data.
+- `--compare-file` must be a file on this computer, not a web address.
+- The read is not a snapshot. If one submission is added and another removed
+  while it runs, the total stays the same and the change can go unnoticed.
+- A refused, failed or partial read stops the command with an error and exit
+  code 1. It is never reported as zero submissions. The Excel file is opened
+  only after the API read has completed.
+- Step 3 compares the number of rows and how many are filled in for each field.
+  It does **not** compare the answers themselves. Any difference gives exit code
+  1; first check that the export is current. Fields without one matching column
+  are listed as not compared. Expect that for the Name field, which the export
+  splits into First Name and Last Name.
+
+> **Not proof of consent:** ChMeetings does not return signature fields. A
+> submission found by this command does not show that the form was signed.
 
 ### Investigating Consent 404s
 
