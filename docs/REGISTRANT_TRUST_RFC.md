@@ -197,6 +197,9 @@ from the synced birthdate, so the moment a new registration under
 18 syncs in, a notification (R1 channel) goes to the guardian contact with a
 consent link (R3). "At sync" beats "at form submission" because vaysf has no
 hook at form-submit time and no forms API, and sync runs nightly or on demand.
+*Update 2026-12-27: ChMeetings has since published a read-only Forms API and
+form-submission webhooks. Neither is verified in the VAY SM tenant, so this
+recommendation stands for now.*
 *Fact-check: no `age_at_event` value is stored or computed for every
 participant. The validator computes age per participant (`_calculate_age`,
 event date from the rules file); sync's `_age_at_event` helper is called only
