@@ -675,7 +675,7 @@ The ChMeetings API is documented at `https://api.chmeetings.com/scalar`. The pub
 
 > **Update 2026-11-13:** the paragraph above described April 2026. The published OpenAPI JSON now has 110 paths, including People, Notes, Groups and group memberships, and the Scalar page loads that same file as its only source. See the dated notes in [CHMEETINGS_API_MIGRATION.md](CHMEETINGS_API_MIGRATION.md#platform-review-notes-dated) and the review process in [SEASON_TRANSITION.md — Phase 0](SEASON_TRANSITION.md#phase-0-chmeetings-platform-review).
 >
-> **Update 2026-12-27:** 155 paths. The spec now includes a read-only Forms API. Its availability in the VAY SM tenant is not yet verified, and no sync, validation or approval path uses it.
+> **Update 2026-12-27:** 137 paths (182 operations). The spec now includes a read-only Forms API. Its availability in the VAY SM tenant is not yet verified, and no sync, validation or approval path uses it.
 
 ### Confirmed Available Endpoints (as of April 2026)
 

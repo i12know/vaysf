@@ -3,7 +3,7 @@
 
 Answers three questions, in this order, and stops at the first failure:
 
-1. Can this API key list forms?
+1. Can this API key list forms, and does it act on the expected organization?
 2. With a form ID: can it read that form's fields and every submission?
 3. With an Excel export as well: do the counts agree?
 
@@ -17,6 +17,7 @@ fields. Nothing here may be used to mark a consent form as signed.
 """
 
 from collections import Counter
+from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import pandas as pd
@@ -65,7 +66,9 @@ def _compare_with_export(
     try:
         # keep_default_na=False: a typed "N/A" or "None" is an answer, not a blank.
         # header=None: pandas would otherwise rename a repeated heading.
-        sheet = pd.read_excel(path, header=None, dtype=object, keep_default_na=False)
+        # An open file, not the path: pandas would download a URL.
+        with open(path, "rb") as export:
+            sheet = pd.read_excel(export, header=None, dtype=object, keep_default_na=False)
         headings, *rows = sheet.values.tolist()
     except Exception as e:  # pandas/openpyxl raise many types for a bad file
         logger.error(f"Could not read the Excel export ({type(e).__name__})")
@@ -119,13 +122,17 @@ def _compare_with_export(
 
 def run_forms_api_check(
     chm: ChMeetingsConnector,
+    expected_org_id: str,
     form_id: Optional[int] = None,
     compare_file: Optional[str] = None,
 ) -> bool:
     """Run the diagnostic. True only when every requested step completed and agreed."""
+    if compare_file is not None and not Path(compare_file).is_file():
+        logger.error("--compare-file must be an existing local file")
+        return False
     try:
-        forms = chm.get_forms()
-        logger.info(f"Forms API is available to this key: {len(forms)} form(s)")
+        forms = chm.get_forms(expected_org_id)
+        logger.info(f"Forms API is available to this key, on the expected organization: {len(forms)} form(s)")
         for form in forms:
             logger.info(
                 f"  form {form['id']}: {form.get('name')} | status={form.get('status')} | "
@@ -140,8 +147,8 @@ def run_forms_api_check(
             logger.error(f"Form {form_id} is not in the list above")
             return False
 
-        fields = chm.get_form_fields(form_id)
-        submissions = chm.get_form_submissions(form_id)
+        fields = chm.get_form_fields(form_id, expected_org_id)
+        submissions = chm.get_form_submissions(form_id, expected_org_id)
         filled = _count_answers(submissions)
     except ChMeetingsReadError as e:
         logger.error(f"Forms API check stopped: {e}")

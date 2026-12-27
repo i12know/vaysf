@@ -106,6 +106,12 @@ CHM_MIN_REQUEST_INTERVAL_SECONDS = 0.2  # 1 / 5 req/s
 # 6 retries max, per the same conservative guidance.
 CHM_429_RETRY_WAITS_SECONDS = [2, 4, 8, 16, 32, 60]
 
+# (connect, read) seconds for the Forms reads. The other methods set no timeout.
+CHM_FORMS_TIMEOUT_SECONDS = (10, 60)
+
+# Response header naming the organization a call acted on (December 2026 spec).
+CHM_ORGANIZATION_HEADER = "ChMeetings-Organization-Id"
+
 class ChMeetingsConnector:
     """Connector for ChMeetings API."""
 
@@ -782,9 +788,20 @@ class ChMeetingsConnector:
     # never return an empty result for a failed or partial read: they raise.
     # Error messages never quote a response body, because a submission holds
     # personal details of participants, including minors.
+    #
+    # Every method takes the organization ID the caller expects, and refuses a
+    # response from any other organization before reading its body.
 
-    def _forms_get(self, url_suffix: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _forms_get(
+        self,
+        url_suffix: str,
+        expected_org_id: str,
+        params: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """GET a Forms endpoint and return its checked response envelope.
+
+        Redirects are not followed: requests would resend the custom ``apikey``
+        header to wherever the redirect points.
 
         Raises:
             ChMeetingsPermissionError: on HTTP 401 or 403.
@@ -792,10 +809,19 @@ class ChMeetingsConnector:
         """
         if not self.use_api:
             raise ChMeetingsReadError("ChMeetings API usage is disabled")
+        expected_org_id = str(expected_org_id or "").strip()
+        if not expected_org_id:
+            raise ChMeetingsReadError("An expected ChMeetings organization ID is required")
         try:
-            response = self._api_request("GET", url_suffix, params=params)
+            response = self._api_request(
+                "GET",
+                url_suffix,
+                params=params,
+                timeout=CHM_FORMS_TIMEOUT_SECONDS,
+                allow_redirects=False,
+            )
         except requests.RequestException as e:
-            # Covers network errors and a 429 that outlasted every retry.
+            # Covers timeouts, network errors and a 429 that outlasted every retry.
             raise ChMeetingsReadError(
                 f"GET {url_suffix} did not complete ({type(e).__name__})"
             ) from None
@@ -821,8 +847,25 @@ class ChMeetingsConnector:
                 f"GET {url_suffix} returned 404: the form is not visible to this API key, "
                 "or this endpoint is not available"
             )
+        if 300 <= status < 400:
+            raise ChMeetingsReadError(
+                f"GET {url_suffix} returned a redirect (HTTP {status}), which was not followed"
+            )
         if status != 200:
             raise ChMeetingsReadError(f"GET {url_suffix} returned HTTP {status}")
+
+        # The IDs are left out of the message: copying the returned one into the
+        # command would defeat the check.
+        organization = response.headers.get(CHM_ORGANIZATION_HEADER)
+        if not organization:
+            raise ChMeetingsReadError(
+                f"GET {url_suffix} did not say which organization it read; the data was not used"
+            )
+        if organization.strip() != expected_org_id:
+            raise ChMeetingsReadError(
+                f"GET {url_suffix} read a different organization from the one expected; "
+                "the data was not used. Check which API key is configured"
+            )
 
         try:
             raw = response.json()
@@ -837,12 +880,15 @@ class ChMeetingsConnector:
             raise ChMeetingsReadError(f"GET {url_suffix} returned an unexpected response")
         return raw
 
-    def _forms_get_all(self, url_suffix: str) -> List[Dict[str, Any]]:
+    def _forms_get_all(self, url_suffix: str, expected_org_id: str) -> List[Dict[str, Any]]:
         """Read every page of a Forms list, or raise if the read is incomplete.
 
         The lists are newest first, so a record added or removed during the
         read shifts the later pages. A changed total or a repeated ID therefore
         means records may have been missed.
+
+        This is not a snapshot: a change that leaves the total the same (one
+        record added and another removed) can go unnoticed.
         """
         records: Dict[str, Dict[str, Any]] = {}
         expected: Optional[int] = None
@@ -850,7 +896,7 @@ class ChMeetingsConnector:
         while expected is None or len(records) < expected:
             if page > 1:
                 time.sleep(CHM_MIN_REQUEST_INTERVAL_SECONDS)
-            raw = self._forms_get(url_suffix, params={"page": page, "page_size": 100})
+            raw = self._forms_get(url_suffix, expected_org_id, params={"page": page, "page_size": 100})
             items = raw["data"]
             try:
                 total = int((self._get_paging(raw) or {})["total_count"])
@@ -887,18 +933,20 @@ class ChMeetingsConnector:
         )
         return list(records.values())
 
-    def get_forms(self) -> List[Dict[str, Any]]:
+    def get_forms(self, expected_org_id: str) -> List[Dict[str, Any]]:
         """Return every form visible to the API key (GET /api/v1/forms)."""
-        return self._forms_get_all("api/v1/forms")
+        return self._forms_get_all("api/v1/forms", expected_org_id)
 
-    def get_form_fields(self, form_id: Union[str, int]) -> List[Dict[str, Any]]:
+    def get_form_fields(
+        self, form_id: Union[str, int], expected_org_id: str
+    ) -> List[Dict[str, Any]]:
         """Return a form's current fields in display order.
 
         Calls GET /api/v1/forms/{form_id}/fields. ChMeetings leaves Signature
         fields out of this list.
         """
         url_suffix = f"api/v1/forms/{form_id}/fields"
-        data = self._forms_get(url_suffix)["data"]
+        data = self._forms_get(url_suffix, expected_org_id)["data"]
         sections = data.get("sections") if isinstance(data, dict) else None
         fields: List[Dict[str, Any]] = []
         for section in sections if isinstance(sections, list) else [None]:
@@ -911,7 +959,9 @@ class ChMeetingsConnector:
             fields.extend(section_fields)
         return fields
 
-    def get_form_submissions(self, form_id: Union[str, int]) -> List[Dict[str, Any]]:
+    def get_form_submissions(
+        self, form_id: Union[str, int], expected_org_id: str
+    ) -> List[Dict[str, Any]]:
         """Return every listed submission of a form, newest first.
 
         Calls GET /api/v1/forms/{form_id}/submissions. The records hold personal
@@ -921,7 +971,7 @@ class ChMeetingsConnector:
         Signature fields, so this must not be used on its own to treat a
         consent form as signed. Submissions whose payment failed are not listed.
         """
-        return self._forms_get_all(f"api/v1/forms/{form_id}/submissions")
+        return self._forms_get_all(f"api/v1/forms/{form_id}/submissions", expected_org_id)
 
     def close(self):
         """Close connections and clean up resources."""

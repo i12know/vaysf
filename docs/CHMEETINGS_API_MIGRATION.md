@@ -244,7 +244,8 @@ made. The 2026-11-13 live results below are still the latest live evidence.
 **Published in the OpenAPI spec** (`/openapi/v1.json`, fetched 2026-12-27 and
 committed as `chmeetings_openapi_v1.json`):
 
-- 155 paths, up from 110. No path or operation was removed.
+- 137 paths, up from 110, and 182 operations, up from 155. No path or operation
+  was removed.
 - **Read-only Forms API:** `GET /forms`, `/forms/{form_id}`,
   `/forms/{form_id}/fields`, `/forms/{form_id}/submissions`,
   `/forms/{form_id}/submissions/{submission_id}` and a file download. It needs
@@ -263,6 +264,8 @@ committed as `chmeetings_openapi_v1.json`):
 - New webhooks: `form_submission.created`, `.updated` and `.deleted`.
 - API keys can be limited to chosen modules, to one church or ministry, and to
   an expiry date. Existing keys keep working.
+- Every successful response names the organization it acted on, in the
+  `ChMeetings-Organization-Id` header.
 - A 429 carries `Retry-After`. The connector still waits on its own schedule.
 
 **Answered by ChMeetings support** (ticket #26216, reply recorded on issue #403

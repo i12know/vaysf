@@ -660,21 +660,28 @@ The command writes an audit workbook (`data/consent_check_audit.xlsx`) on every 
 published in December 2026. It shows whether our API key can use it. Nothing in
 `daily-run.bat`, `check-consent` or `assign-groups` uses this API or this command.
 
-Run the steps in order. Each one makes live ChMeetings reads.
+Run the steps in order. Each one makes live ChMeetings reads. `<ORG_ID>` is the
+ID of the VAY SM organization, the `id` that ChMeetings returns from
+`GET /api/v1/organizations`. Confirm it separately, and do not commit it.
 
 ```bash
 # 1. Can the key list forms? Reads no submissions. Note the ID of the form.
-python main.py check-forms-api
+python main.py check-forms-api --org-id <ORG_ID>
 
 # 2. Can it read one form's fields and all its submissions?
-python main.py check-forms-api --form-id <FORM_ID>
+python main.py check-forms-api --org-id <ORG_ID> --form-id <FORM_ID>
 
 # 3. Optional: compare counts with a fresh Excel export of the same form
-python main.py check-forms-api --form-id <FORM_ID> --compare-file "data/consent_forms.xlsx"
+python main.py check-forms-api --org-id <ORG_ID> --form-id <FORM_ID> --compare-file "data/consent_forms.xlsx"
 ```
 
 - It prints form names, field names and counts. It does not print answers or
   people's names, download submitted files, or write a report.
+- If ChMeetings answers for another organization, or does not say which one,
+  the command stops without using the data.
+- `--compare-file` must be a file on this computer, not a web address.
+- The read is not a snapshot. If one submission is added and another removed
+  while it runs, the total stays the same and the change can go unnoticed.
 - A refused, failed or partial read stops the command with an error and exit
   code 1. It is never reported as zero submissions. The Excel file is opened
   only after the API read has completed.
