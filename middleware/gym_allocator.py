@@ -192,6 +192,18 @@ def aggregate_demand_by_mode(venue_capacity_rows: List[Dict]) -> Dict[str, float
 # Main allocator
 # ---------------------------------------------------------------------------
 
+def _block_sort_key(block: GymBlock) -> tuple:
+    """Break ties before allocating, since each choice affects the next one (#386)."""
+    return (
+        _day_sort_key(block.day),
+        block.open_time,
+        block.gym_name,
+        block.close_time,
+        block.slot_minutes,
+        tuple(sorted(block.resource_types)),
+    )
+
+
 def allocate(
     demand: Dict[str, float],
     gym_modes: Dict[str, Dict[str, int]],
@@ -286,8 +298,7 @@ def allocate(
                 [b for b in available if b.gym_name == gym_name],
                 key=lambda b: (
                     0 if mode in b.resource_types else 1,
-                    _day_sort_key(b.day),
-                    b.open_time,
+                    _block_sort_key(b),
                 ),
             )
             for block in gym_blocks:
@@ -334,7 +345,7 @@ def allocate(
     _skip_days = spreading_excluded_days or set()
     # Track blocks each mode has received in this pass for round-robin fairness.
     _spread_blocks_per_mode: Dict[str, int] = dict.fromkeys(sorted_modes, 0)
-    for block in sorted(available, key=lambda b: (_day_sort_key(b.day), b.open_time)):
+    for block in sorted(available, key=_block_sort_key):
         if block.day in _skip_days:
             continue
         # Rank candidate modes: fewer spreading-pass blocks first (fairness), then
