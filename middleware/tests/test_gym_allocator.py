@@ -1,4 +1,11 @@
 """Tests for gym_allocator.py — Layer-2, Stage A greedy gym mode allocator."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from textwrap import dedent
+
 import pytest
 
 from gym_allocator import (
@@ -791,3 +798,53 @@ def test_allocate_reserved_window_outside_blocks_is_a_noop():
 
     assert {(d.open_time, d.close_time) for d in result.decisions} == {("08:00", "12:00")}
     assert result.mode_shortfall["Basketball Court"] == pytest.approx(0.0)
+
+
+def test_tied_gym_allocations_are_stable_across_hash_seeds():
+    """Equal start times must not let set iteration choose the mode of a gym (#386)."""
+    probe = dedent("""
+        from contextlib import redirect_stdout
+        from dataclasses import asdict
+        import json
+        import sys
+
+        # config logs initialization messages to stdout on import.
+        with redirect_stdout(sys.stderr):
+            from gym_allocator import GymBlock, allocate
+
+        bb, vb = "Basketball Court", "Volleyball Court"
+        gyms = {
+            "Gym A": {bb: 2, vb: 3},
+            "Gym B": {bb: 1, vb: 2},
+            "Gym C": {bb: 2, vb: 2},
+            "Gym D": {bb: 1, vb: 1},
+        }
+        blocks = [
+            GymBlock(gym, day, "09:00", "17:00", 60, frozenset(choices))
+            for gym, choices in gyms.items()
+            for day in ("Sat-1", "Sun-1")
+        ]
+        spread = allocate({bb: 0, vb: 0}, gyms, blocks)
+        tied = [
+            GymBlock("Gym A", "Sat-1", "09:00", end, slot)
+            for end, slot in [("12:00", 60), ("11:00", 60), ("11:00", 30)]
+        ]
+        demand = allocate({bb: 1}, gyms, tied)
+        print(json.dumps([asdict(spread), asdict(demand)]))
+    """)
+    results = [
+        json.loads(subprocess.check_output(
+            [sys.executable, "-c", probe],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "APP_ENV": "test", "PYTHONHASHSEED": str(seed)},
+            text=True,
+            timeout=30,
+        ))
+        for seed in range(8)
+    ]
+    spread, demand = results[0]
+    assert len(spread["decisions"]) == 8
+    assert demand["decisions"][0]["close_time"] == "11:00"
+    assert demand["decisions"][0]["slot_minutes"] == 30
+    for result in results[1:]:
+        assert result == results[0]

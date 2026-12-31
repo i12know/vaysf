@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Gym allocation now breaks ties between blocks with the same day and opening
+  time before choosing their sports (#386). Repeated exports of the same inputs
+  keep the same gym assignments, decision order and court-hour totals.
 - Added warning-only duplicate tripwires (#312, Canonical Identity RFC §4.5;
   addresses the symptom in #40). `generate-scoresheets` (per team roster),
   `generate-badges` (approved athletes, per church) and `export-church-teams`
